@@ -1,6 +1,7 @@
 import Stripe from 'stripe'
 import { createClient } from '@supabase/supabase-js'
 import { products } from '../../lib/products'
+import { randomInt } from 'crypto'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY)
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SECRET_KEY)
@@ -22,8 +23,67 @@ async function buffer(readable) {
 const esc = (v = '') =>
   String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 
+const isBlackFriday = (session) => {
+  const created = (session.created || Date.now() / 1000) * 1000
+  return created >= BLACK_FRIDAY.start && created < BLACK_FRIDAY.end
+}
+
+// No 0/O or 1/I/L, so codes can't be misread when someone reads one out
+const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
+const randomChunk = () => Array.from({ length: 4 }, () => CODE_CHARS[randomInt(CODE_CHARS.length)]).join('')
+const newVoucherCode = (promo) => (promo ? `WB-BF26-${randomChunk()}` : `WB-${randomChunk()}-${randomChunk()}`)
+
+// Saves one row per voucher bought (2 × £50 = 2 rows), each with its own random code.
+// Safe if Stripe sends the same event twice: rows are keyed on session + position.
+export async function recordVouchers(session) {
+  const items = JSON.parse(session.metadata?.items || '[]')
+  const field = (key) => session.custom_fields?.find((f) => f.key === key)?.text?.value || null
+  const promo = isBlackFriday(session)
+  const purchased = new Date((session.created || Date.now() / 1000) * 1000)
+  const expires = new Date(purchased)
+  expires.setFullYear(expires.getFullYear() + 1)
+
+  let index = 0
+  for (const item of items.filter((i) => i.variantId?.startsWith('voucher'))) {
+    const paid = Number(item.variantId.replace('voucher-', ''))
+    for (let n = 0; n < (item.quantity || 1); n++, index++) {
+      const row = {
+        amount_paid: paid,
+        value: (promo && BF_BONUS[paid]) || paid,
+        promo: promo && BF_BONUS[paid] ? 'black-friday-2026' : null,
+        delivery: item.delivery === 'email' ? 'email' : 'post',
+        buyer_name: session.customer_details?.name || null,
+        buyer_email: session.customer_details?.email || null,
+        recipient_name: field('recipient_name'),
+        send_to: field('send_to'),
+        message: field('message'),
+        stripe_session_id: session.id,
+        stripe_payment_intent: session.payment_intent || null,
+        item_index: index,
+        purchased_at: purchased.toISOString(),
+        expires_at: expires.toISOString(),
+      }
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const { error } = await supabase
+          .from('gift_vouchers')
+          .upsert({ ...row, code: newVoucherCode(row.promo) }, { onConflict: 'stripe_session_id,item_index', ignoreDuplicates: true })
+        if (!error) break
+        if (error.code !== '23505') throw error // 23505 = code already taken, so try another
+      }
+    }
+  }
+
+  const { data, error } = await supabase
+    .from('gift_vouchers')
+    .select('code, amount_paid, value')
+    .eq('stripe_session_id', session.id)
+    .order('item_index')
+  if (error) throw error
+  return data || []
+}
+
 // Emails Andy when a gift voucher is bought, with who it goes to and how.
-async function notifyVoucherOrder(session) {
+async function notifyVoucherOrder(session, codes = []) {
   const items = JSON.parse(session.metadata?.items || '[]')
   const vouchers = items.filter((i) => i.variantId?.startsWith('voucher'))
   if (!vouchers.length || !process.env.NOTIFICATION_EMAIL || !process.env.RESEND_API_KEY) return
@@ -43,6 +103,9 @@ async function notifyVoucherOrder(session) {
   const html = `<div style="font-family:Arial, sans-serif; font-size:15px; line-height:1.5;">
     <p>New gift voucher order (£${(session.amount_total || 0) / 100} paid).</p>
     <ul>${lines}</ul>
+    ${codes.length ? `<p><strong>Voucher code${codes.length > 1 ? 's' : ''} (write on the voucher):</strong><br>${codes
+      .map((c) => `${esc(c.code)} – worth £${Number(c.value)}${Number(c.value) !== Number(c.amount_paid) ? ` (paid £${Number(c.amount_paid)})` : ''}`)
+      .join('<br>')}</p>` : '<p><strong>No voucher code saved – add this one to the tracker by hand.</strong></p>'}
     <p><strong>Bought by:</strong> ${esc(buyerName)} – ${esc(buyerEmail)}</p>
     ${emailed ? `<p><strong>Name on voucher:</strong> ${esc(field('recipient_name')) || '–'}<br>
     <strong>Email it to:</strong> ${esc(field('send_to') || buyerEmail)}<br>
@@ -113,8 +176,7 @@ export function buildThankYou(session) {
   const field = (key) => session.custom_fields?.find((f) => f.key === key)?.text?.value || ''
   const name = (session.customer_details?.name || '').trim().split(/\s+/)[0] || ''
   const vouchers = items.filter((i) => i.variantId?.startsWith('voucher'))
-  const created = (session.created || Date.now() / 1000) * 1000
-  const isBF = created >= BLACK_FRIDAY.start && created < BLACK_FRIDAY.end
+  const isBF = isBlackFriday(session)
   const voucherLines = vouchers.length
     ? vouchers.map((v) => {
         const paid = Number(v.variantId.replace('voucher-', ''))
@@ -236,8 +298,15 @@ export default async function handler(req, res) {
       console.error('Stock update error:', err)
     }
 
+    let codes = []
     try {
-      await notifyVoucherOrder(session)
+      codes = await recordVouchers(session)
+    } catch (err) {
+      console.error('Voucher tracker error:', err)
+    }
+
+    try {
+      await notifyVoucherOrder(session, codes)
     } catch (err) {
       console.error('Voucher notification error:', err)
     }
