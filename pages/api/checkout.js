@@ -9,6 +9,35 @@ const SHIPPING_RATES = {
   international: process.env.STRIPE_SHIPPING_INTL,
   international_tracked: process.env.STRIPE_SHIPPING_INTL_TRACKED,
 }
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
+const clean = (v, max) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, max)
+
+// Checks the emailed-voucher options from the shop. Returns { value } or { error }.
+function voucherOptionsFrom(body) {
+  const v = body?.voucher
+  if (!v) return { value: null }
+  const t = v.sendTo === 'them' ? 'them' : 'me'
+  const out = { t, m: clean(v.message, 180), f: clean(v.fromName, 50) }
+  if (t === 'them') {
+    out.n = clean(v.recipientName, 50)
+    out.e = clean(v.recipientEmail, 100).toLowerCase()
+    if (!EMAIL_RE.test(out.e)) return { error: "Please add a proper email address for who it's going to." }
+    if (v.sendOn) {
+      const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date())
+      const limit = new Date(); limit.setFullYear(limit.getFullYear() + 1)
+      const max = limit.toISOString().slice(0, 10)
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(v.sendOn) || v.sendOn < today || v.sendOn > max) {
+        return { error: 'Please pick a send date between today and a year from now.' }
+      }
+      if (v.sendOn > today) out.d = v.sendOn
+    }
+  }
+  Object.keys(out).forEach((k) => !out[k] && delete out[k])
+  // Stripe metadata values max out at 500 characters
+  while (out.m && JSON.stringify(out).length > 490) out.m = out.m.slice(0, -5)
+  return { value: out }
+}
+
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*')
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
@@ -23,6 +52,10 @@ export default async function handler(req, res) {
     const { items } = req.body
     if (!items || items.length === 0) {
       return res.status(400).json({ error: 'No items in cart' })
+    }
+    const voucherOpts = voucherOptionsFrom(req.body)
+    if (voucherOpts.error) {
+      return res.status(400).json({ error: voucherOpts.error })
     }
     const lineItems = []
     let hasPhysicalItems = false
@@ -103,6 +136,7 @@ export default async function handler(req, res) {
           quantity: i.quantity,
           ...(i.delivery ? { delivery: i.delivery } : {}),
         }))),
+        ...(hasEmailedVouchers && voucherOpts.value ? { voucher: JSON.stringify(voucherOpts.value) } : {}),
       },
     }
 
@@ -113,7 +147,8 @@ export default async function handler(req, res) {
       sessionParams.shipping_options = shippingOptions
     }
 
-    if (hasEmailedVouchers) {
+    // The new shop asks who/when/message before checkout; older versions use Stripe's fields
+    if (hasEmailedVouchers && !voucherOpts.value) {
       sessionParams.custom_fields = [
         {
           key: 'recipient_name',
@@ -139,7 +174,7 @@ export default async function handler(req, res) {
       ]
       sessionParams.custom_text = {
         submit: {
-          message: "Emailed vouchers come straight from Andy, usually the same day (Wed–Sat).",
+          message: "Your voucher is emailed over as soon as you've paid.",
         },
       }
     }

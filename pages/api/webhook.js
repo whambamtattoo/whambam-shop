@@ -2,6 +2,8 @@ import Stripe from 'stripe'
 import { createClient } from '@supabase/supabase-js'
 import { products } from '../../lib/products'
 import { randomInt } from 'crypto'
+import { deliverToRecipient, londonToday, voucherAttachment, sendEmail } from '../../lib/voucher/deliver'
+import { niceDate } from '../../lib/voucher/emails'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY)
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SECRET_KEY)
@@ -33,11 +35,37 @@ const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
 const randomChunk = () => Array.from({ length: 4 }, () => CODE_CHARS[randomInt(CODE_CHARS.length)]).join('')
 const newVoucherCode = (promo) => (promo ? `WB-BF26-${randomChunk()}` : `WB-${randomChunk()}-${randomChunk()}`)
 
+// Who an emailed voucher goes to and when. New shop sends these as metadata.voucher
+// ({ t: 'me'|'them', n: name, e: email, d: 'YYYY-MM-DD', m: message, f: from });
+// older checkouts used Stripe's custom fields instead.
+export function voucherOptions(session) {
+  const buyerEmail = session.customer_details?.email || null
+  try {
+    const o = JSON.parse(session.metadata?.voucher || 'null')
+    if (o && (o.t === 'me' || o.t === 'them')) {
+      const toThem = o.t === 'them' && !!o.e
+      return {
+        toThem,
+        recipientName: o.n || null,
+        email: toThem ? o.e : buyerEmail,
+        sendOn: toThem ? o.d || null : null,
+        message: o.m || null,
+        fromName: o.f || null,
+      }
+    }
+  } catch {}
+  const field = (key) => session.custom_fields?.find((f) => f.key === key)?.text?.value || null
+  const sendTo = field('send_to')
+  const toThem = !!sendTo && sendTo.trim().toLowerCase() !== (buyerEmail || '').toLowerCase()
+  return { toThem, recipientName: field('recipient_name'), email: toThem ? sendTo.trim() : buyerEmail, sendOn: null, message: field('message'), fromName: null }
+}
+
 // Saves one row per voucher bought (2 × £50 = 2 rows), each with its own random code.
 // Safe if Stripe sends the same event twice: rows are keyed on session + position.
 export async function recordVouchers(session) {
   const items = JSON.parse(session.metadata?.items || '[]')
-  const field = (key) => session.custom_fields?.find((f) => f.key === key)?.text?.value || null
+  const opts = voucherOptions(session)
+  const today = londonToday()
   const promo = isBlackFriday(session)
   const purchased = new Date((session.created || Date.now() / 1000) * 1000)
   const expires = new Date(purchased)
@@ -54,9 +82,14 @@ export async function recordVouchers(session) {
         delivery: item.delivery === 'email' ? 'email' : 'post',
         buyer_name: session.customer_details?.name || null,
         buyer_email: session.customer_details?.email || null,
-        recipient_name: field('recipient_name'),
-        send_to: field('send_to'),
-        message: field('message'),
+        recipient_name: item.delivery === 'email' ? opts.recipientName : null,
+        send_to: item.delivery === 'email' ? opts.email : null,
+        message: item.delivery === 'email' ? opts.message : null,
+        from_name: item.delivery === 'email' ? opts.fromName : null,
+        send_to_recipient: item.delivery === 'email' && opts.toThem,
+        send_on: item.delivery === 'email' && opts.toThem ? (opts.sendOn && opts.sendOn > today ? opts.sendOn : today) : null,
+        // 'scheduled' = goes to the recipient on send_on; buyer-bound vouchers ride on the thank-you email
+        email_status: item.delivery === 'email' && opts.toThem ? 'scheduled' : 'manual',
         stripe_session_id: session.id,
         stripe_payment_intent: session.payment_intent || null,
         item_index: index,
@@ -75,7 +108,7 @@ export async function recordVouchers(session) {
 
   const { data, error } = await supabase
     .from('gift_vouchers')
-    .select('code, amount_paid, value')
+    .select('*')
     .eq('stripe_session_id', session.id)
     .order('item_index')
   if (error) throw error
@@ -88,7 +121,7 @@ async function notifyVoucherOrder(session, codes = []) {
   const vouchers = items.filter((i) => i.variantId?.startsWith('voucher'))
   if (!vouchers.length || !process.env.NOTIFICATION_EMAIL || !process.env.RESEND_API_KEY) return
 
-  const field = (key) => session.custom_fields?.find((f) => f.key === key)?.text?.value || ''
+  const opts = voucherOptions(session)
   const buyerEmail = session.customer_details?.email || ''
   const buyerName = session.customer_details?.name || ''
   const emailed = vouchers.some((v) => v.delivery === 'email')
@@ -103,13 +136,19 @@ async function notifyVoucherOrder(session, codes = []) {
   const html = `<div style="font-family:Arial, sans-serif; font-size:15px; line-height:1.5;">
     <p>New gift voucher order (£${(session.amount_total || 0) / 100} paid).</p>
     <ul>${lines}</ul>
-    ${codes.length ? `<p><strong>Voucher code${codes.length > 1 ? 's' : ''} (write on the voucher):</strong><br>${codes
+    ${codes.length ? `<p><strong>Voucher code${codes.length > 1 ? 's' : ''}:</strong><br>${codes
       .map((c) => `${esc(c.code)} – worth £${Number(c.value)}${Number(c.value) !== Number(c.amount_paid) ? ` (paid £${Number(c.amount_paid)})` : ''}`)
       .join('<br>')}</p>` : '<p><strong>No voucher code saved – add this one to the tracker by hand.</strong></p>'}
     <p><strong>Bought by:</strong> ${esc(buyerName)} – ${esc(buyerEmail)}</p>
-    ${emailed ? `<p><strong>Name on voucher:</strong> ${esc(field('recipient_name')) || '–'}<br>
-    <strong>Email it to:</strong> ${esc(field('send_to') || buyerEmail)}<br>
-    <strong>Message:</strong> ${esc(field('message')) || '–'}</p>` : ''}
+    ${emailed ? `<p><strong>Name on voucher:</strong> ${esc(opts.recipientName) || '–'}<br>
+    <strong>From:</strong> ${esc(opts.fromName) || '–'}<br>
+    <strong>Message:</strong> ${esc(opts.message) || '–'}</p>
+    <p><strong>Emailed automatically ✓</strong> ${opts.toThem
+      ? (codes.some((c) => c.email_status === 'scheduled')
+          ? `– going to ${esc(opts.recipientName || '')} (${esc(opts.email)}) on the morning of ${esc(niceDate(codes.find((c) => c.send_on)?.send_on))}, buyer has a copy now.`
+          : `– sent to ${esc(opts.recipientName || '')} (${esc(opts.email)}), buyer has a copy.`)
+      : `– sent to the buyer (${esc(buyerEmail)}) with their thank-you.`}
+    ${codes.some((c) => c.email_status === 'failed') ? '<br><strong style="color:#990000;">One didn\'t send – see the separate email and send it by hand.</strong>' : ''}</p>` : ''}
     ${addrText ? `<p><strong>Post to:</strong><br>${addrText}</p>` : ''}
   </div>`
 
@@ -132,11 +171,11 @@ async function notifyVoucherOrder(session, codes = []) {
 const BLACK_FRIDAY = { start: Date.UTC(2026, 10, 27, 0, 0), end: Date.UTC(2026, 11, 1, 0, 0) }
 const BF_BONUS = { 50: 60, 100: 125, 150: 185, 200: 250 }
 
-function thankYouHtml({ name, emailedTo, posted, teeLines, voucherLines }) {
+function thankYouHtml({ name, emailedLine, posted, teeLines, voucherLines }) {
   const p = 'margin:0 0 18px; color:#000000; font-size:16px; line-height:1.55;'
   const btn = "display:inline-block; background:#000000; color:#ffffff; padding:14px 0; width:250px; text-align:center; border-radius:8px; text-decoration:none; text-transform:uppercase; font-family:'Bebas Neue', Impact, 'Arial Narrow', sans-serif; font-size:22px; font-weight:700; letter-spacing:1px;"
   const next = []
-  if (emailedTo) next.push(`I'll email the voucher over to <strong>${esc(emailedTo)}</strong> myself, usually the same day (I'm in Wednesday to Saturday).`)
+  if (emailedLine) next.push(emailedLine)
   if (posted) next.push(`I'll get the voucher card in the post to you first class, usually the next working day.`)
   if (teeLines.length) {
     const many = teeLines.length > 1 || /^\d+ ×/.test(teeLines[0])
@@ -168,12 +207,12 @@ function thankYouHtml({ name, emailedTo, posted, teeLines, voucherLines }) {
 }
 
 // Sends the buyer a thank-you in Andy's voice for shop orders (vouchers and tees).
-export function buildThankYou(session) {
+export function buildThankYou(session, rows = []) {
   const items = JSON.parse(session.metadata?.items || '[]')
   if (!items.length) return null
   const to = session.customer_details?.email
   if (!to) return null
-  const field = (key) => session.custom_fields?.find((f) => f.key === key)?.text?.value || ''
+  const opts = voucherOptions(session)
   const name = (session.customer_details?.name || '').trim().split(/\s+/)[0] || ''
   const vouchers = items.filter((i) => i.variantId?.startsWith('voucher'))
   const isBF = isBlackFriday(session)
@@ -188,9 +227,23 @@ export function buildThankYou(session) {
       }).join('<br>')
     : ''
   const emailed = vouchers.some((v) => v.delivery === 'email')
+  const attached = rows.some((r) => r.delivery === 'email')
+  const many = rows.filter((r) => r.delivery === 'email').length > 1
+  const who = esc(opts.recipientName || opts.email || '')
+  const scheduled = rows.find((r) => r.delivery === 'email' && r.email_status === 'scheduled')
+  let emailedLine = ''
+  if (emailed && !attached) {
+    emailedLine = `I'll email the voucher over myself, usually the same day (I'm in Wednesday to Saturday).`
+  } else if (emailed && !opts.toThem) {
+    emailedLine = `Your voucher${many ? 's are' : "'s"} attached to this email, ready to print or forward on. The code${many ? 's are' : "'s"} on ${many ? 'them' : 'it'} too, so whoever uses it just needs to quote that when they book.`
+  } else if (emailed && scheduled) {
+    emailedLine = `It'll land in <strong>${who}</strong>'s inbox on the morning of <strong>${esc(niceDate(scheduled.send_on))}</strong>. There's a copy attached for you now, just in case.`
+  } else if (emailed) {
+    emailedLine = `I've just emailed it straight to <strong>${who}</strong>${opts.recipientName && opts.email ? ` (${esc(opts.email)})` : ''}. There's a copy attached for you too.`
+  }
   const html = thankYouHtml({
     name,
-    emailedTo: emailed ? field('send_to') || to : '',
+    emailedLine,
     posted: vouchers.some((v) => v.delivery !== 'email'),
     teeLines: items
       .filter((i) => !i.variantId?.startsWith('voucher'))
@@ -206,16 +259,31 @@ export function buildThankYou(session) {
   return { to, subject: vouchers.length ? 'Cheers for your gift voucher order!' : 'Cheers for your order!', html }
 }
 
-async function sendThankYou(session) {
+// Thank-you to the buyer, with every emailed voucher attached as a PDF.
+// Buyer-bound vouchers count as delivered once this has gone.
+async function sendThankYou(session, rows = []) {
   if (!process.env.RESEND_API_KEY) return
-  const email = buildThankYou(session)
+  const emailRows = rows.filter((r) => r.delivery === 'email')
+  const attachments = []
+  for (const r of emailRows) {
+    try {
+      attachments.push(await voucherAttachment(r))
+    } catch (err) {
+      console.error(`Voucher PDF failed for ${r.code}:`, err)
+    }
+  }
+  const pdfsOk = attachments.length === emailRows.length
+  const email = buildThankYou(session, pdfsOk ? rows : [])
   if (!email) return
-  const res = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: process.env.FROM_EMAIL, ...email, reply_to: process.env.NOTIFICATION_EMAIL || undefined }),
-  })
-  if (!res.ok) throw new Error(`Resend error ${res.status}: ${await res.text()}`)
+  await sendEmail({ to: email.to, subject: email.subject, html: email.html, attachments: pdfsOk ? attachments : [] })
+  const mine = emailRows.filter((r) => !r.send_to_recipient)
+  if (pdfsOk && mine.length) {
+    await supabase
+      .from('gift_vouchers')
+      .update({ email_status: 'sent', sent_at: new Date().toISOString() })
+      .in('id', mine.map((r) => r.id))
+      .eq('email_status', 'manual')
+  }
 }
 
 export default async function handler(req, res) {
@@ -305,6 +373,18 @@ export default async function handler(req, res) {
       console.error('Voucher tracker error:', err)
     }
 
+    // Vouchers going straight to someone today are sent now; later dates wait for the daily job
+    const today = londonToday()
+    for (const v of codes.filter((c) => c.email_status === 'scheduled' && c.send_on <= today)) {
+      try {
+        const r = await deliverToRecipient(supabase, v.id)
+        if (r.sent) v.email_status = 'sent'
+        if (r.failed) v.email_status = 'failed'
+      } catch (err) {
+        console.error('Voucher delivery error:', err)
+      }
+    }
+
     try {
       await notifyVoucherOrder(session, codes)
     } catch (err) {
@@ -312,7 +392,7 @@ export default async function handler(req, res) {
     }
 
     try {
-      await sendThankYou(session)
+      await sendThankYou(session, codes)
     } catch (err) {
       console.error('Thank-you email error:', err)
     }
