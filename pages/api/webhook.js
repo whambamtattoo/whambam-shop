@@ -145,8 +145,8 @@ async function notifyVoucherOrder(session, codes = []) {
     <strong>Message:</strong> ${esc(opts.message) || '–'}</p>
     <p><strong>Emailed automatically ✓</strong> ${opts.toThem
       ? (codes.some((c) => c.email_status === 'scheduled')
-          ? `– going to ${esc(opts.recipientName || '')} (${esc(opts.email)}) on the morning of ${esc(niceDate(codes.find((c) => c.send_on)?.send_on))}, buyer has a copy now.`
-          : `– sent to ${esc(opts.recipientName || '')} (${esc(opts.email)}), buyer has a copy.`)
+          ? `– going to ${esc(opts.recipientName || '')} (${esc(opts.email)}) on the morning of ${esc(niceDate(codes.find((c) => c.send_on)?.send_on))}, nothing sent to the buyer.`
+          : `– sent to ${esc(opts.recipientName || '')} (${esc(opts.email)}), nothing sent to the buyer.`)
       : `– sent to the buyer (${esc(buyerEmail)}) with their thank-you.`}
     ${codes.some((c) => c.email_status === 'failed') ? '<br><strong style="color:#990000;">One didn\'t send – see the separate email and send it by hand.</strong>' : ''}</p>` : ''}
     ${addrText ? `<p><strong>Post to:</strong><br>${addrText}</p>` : ''}
@@ -237,9 +237,9 @@ export function buildThankYou(session, rows = []) {
   } else if (emailed && !opts.toThem) {
     emailedLine = `Your voucher${many ? 's are' : "'s"} attached to this email, ready to print or forward on. The code${many ? 's are' : "'s"} on ${many ? 'them' : 'it'} too, so whoever uses it just needs to quote that when they book.`
   } else if (emailed && scheduled) {
-    emailedLine = `It'll land in <strong>${who}</strong>'s inbox on the morning of <strong>${esc(niceDate(scheduled.send_on))}</strong>. There's a copy attached for you now, just in case.`
+    emailedLine = `It'll land in <strong>${who}</strong>'s inbox on the morning of <strong>${esc(niceDate(scheduled.send_on))}</strong>.`
   } else if (emailed) {
-    emailedLine = `I've just emailed it straight to <strong>${who}</strong>${opts.recipientName && opts.email ? ` (${esc(opts.email)})` : ''}. There's a copy attached for you too.`
+    emailedLine = `I've just emailed it straight to <strong>${who}</strong>${opts.recipientName && opts.email ? ` (${esc(opts.email)})` : ''}.`
   }
   const html = thankYouHtml({
     name,
@@ -259,11 +259,12 @@ export function buildThankYou(session, rows = []) {
   return { to, subject: vouchers.length ? 'Cheers for your gift voucher order!' : 'Cheers for your order!', html }
 }
 
-// Thank-you to the buyer, with every emailed voucher attached as a PDF.
+// Thank-you to the buyer. Vouchers they're sending themselves ("to me") are attached
+// as PDFs; vouchers going straight to someone else are not (only the recipient gets those).
 // Buyer-bound vouchers count as delivered once this has gone.
 async function sendThankYou(session, rows = []) {
   if (!process.env.RESEND_API_KEY) return
-  const emailRows = rows.filter((r) => r.delivery === 'email')
+  const emailRows = rows.filter((r) => r.delivery === 'email' && !r.send_to_recipient)
   const attachments = []
   for (const r of emailRows) {
     try {
@@ -276,7 +277,7 @@ async function sendThankYou(session, rows = []) {
   const email = buildThankYou(session, pdfsOk ? rows : [])
   if (!email) return
   await sendEmail({ to: email.to, subject: email.subject, html: email.html, attachments: pdfsOk ? attachments : [] })
-  const mine = emailRows.filter((r) => !r.send_to_recipient)
+  const mine = emailRows
   if (pdfsOk && mine.length) {
     await supabase
       .from('gift_vouchers')
