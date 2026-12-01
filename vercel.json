@@ -1,13 +1,26 @@
 {
   "crons": [
-    { "path": "/api/send-review-requests", "schedule": "0 10 * * *" }
+    {
+      "path": "/api/send-review-requests",
+      "schedule": "0 10 * * *"
+    },
+    {
+      "path": "/api/send-scheduled-vouchers",
+      "schedule": "0 9 * * *"
+    }
   ],
   "headers": [
     {
       "source": "/flash/(.*)",
       "headers": [
-        { "key": "Access-Control-Allow-Origin", "value": "*" },
-        { "key": "Cache-Control", "value": "public, max-age=604800" }
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=604800"
+        }
       ]
     }
   ]
