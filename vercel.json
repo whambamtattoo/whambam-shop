@@ -23,5 +23,87 @@
         }
       ]
     }
+  ],
+  "rewrites": [
+    {
+      "source": "/flash/rose-and-gun-flash-tattoo.jpg",
+      "destination": "https://jpjhxyvlxytpepddjmoi.supabase.co/storage/v1/object/public/flash-image/Untitled_Artwork%2010.jpg"
+    },
+    {
+      "source": "/flash/scythe-and-web-flash-tattoo.jpg",
+      "destination": "https://jpjhxyvlxytpepddjmoi.supabase.co/storage/v1/object/public/flash-image/Untitled_Artwork%20100.jpg"
+    },
+    {
+      "source": "/flash/lantern-flash-tattoo.jpg",
+      "destination": "https://jpjhxyvlxytpepddjmoi.supabase.co/storage/v1/object/public/flash-image/Untitled_Artwork%20113.jpg"
+    },
+    {
+      "source": "/flash/floral-heart-flash-tattoo.jpg",
+      "destination": "https://jpjhxyvlxytpepddjmoi.supabase.co/storage/v1/object/public/flash-image/Untitled_Artwork%20126.jpg"
+    },
+    {
+      "source": "/flash/sun-moon-and-cloud-flash-tattoo.jpg",
+      "destination": "https://jpjhxyvlxytpepddjmoi.supabase.co/storage/v1/object/public/flash-image/Untitled_Artwork%20129.jpg"
+    },
+    {
+      "source": "/flash/moon-and-flowers-flash-tattoo.jpg",
+      "destination": "https://jpjhxyvlxytpepddjmoi.supabase.co/storage/v1/object/public/flash-image/Untitled_Artwork%2013.jpg"
+    },
+    {
+      "source": "/flash/flaming-bomb-flash-tattoo.jpg",
+      "destination": "https://jpjhxyvlxytpepddjmoi.supabase.co/storage/v1/object/public/flash-image/Untitled_Artwork%20130.jpg"
+    },
+    {
+      "source": "/flash/candle-flash-tattoo.jpg",
+      "destination": "https://jpjhxyvlxytpepddjmoi.supabase.co/storage/v1/object/public/flash-image/Untitled_Artwork%20135.jpg"
+    },
+    {
+      "source": "/flash/lipstick-flash-tattoo.jpg",
+      "destination": "https://jpjhxyvlxytpepddjmoi.supabase.co/storage/v1/object/public/flash-image/Untitled_Artwork%2014.jpg"
+    },
+    {
+      "source": "/flash/swallow-horseshoe-and-flowers-flash-tattoo.jpg",
+      "destination": "https://jpjhxyvlxytpepddjmoi.supabase.co/storage/v1/object/public/flash-image/Untitled_Artwork%20141.jpg"
+    },
+    {
+      "source": "/flash/sacred-heart-flash-tattoo.jpg",
+      "destination": "https://jpjhxyvlxytpepddjmoi.supabase.co/storage/v1/object/public/flash-image/Untitled_Artwork%2015.jpg"
+    },
+    {
+      "source": "/flash/hot-air-balloon-flash-tattoo.jpg",
+      "destination": "https://jpjhxyvlxytpepddjmoi.supabase.co/storage/v1/object/public/flash-image/Untitled_Artwork%20155.jpg"
+    },
+    {
+      "source": "/flash/fan-and-flowers-flash-tattoo.jpg",
+      "destination": "https://jpjhxyvlxytpepddjmoi.supabase.co/storage/v1/object/public/flash-image/Untitled_Artwork%2021.jpg"
+    },
+    {
+      "source": "/flash/skull-and-bones-flash-tattoo.jpg",
+      "destination": "https://jpjhxyvlxytpepddjmoi.supabase.co/storage/v1/object/public/flash-image/Untitled_Artwork%2022.jpg"
+    },
+    {
+      "source": "/flash/skunk-flash-tattoo.jpg",
+      "destination": "https://jpjhxyvlxytpepddjmoi.supabase.co/storage/v1/object/public/flash-image/Untitled_Artwork%2026.jpg"
+    },
+    {
+      "source": "/flash/flick-knife-flash-tattoo.jpg",
+      "destination": "https://jpjhxyvlxytpepddjmoi.supabase.co/storage/v1/object/public/flash-image/Untitled_Artwork%204.jpg"
+    },
+    {
+      "source": "/flash/clown-flash-tattoo.jpg",
+      "destination": "https://jpjhxyvlxytpepddjmoi.supabase.co/storage/v1/object/public/flash-image/Untitled_Artwork%2056.jpg"
+    },
+    {
+      "source": "/flash/sun-and-moon-flash-tattoo.jpg",
+      "destination": "https://jpjhxyvlxytpepddjmoi.supabase.co/storage/v1/object/public/flash-image/Untitled_Artwork%2057.jpg"
+    },
+    {
+      "source": "/flash/heart-and-flowers-flash-tattoo.jpg",
+      "destination": "https://jpjhxyvlxytpepddjmoi.supabase.co/storage/v1/object/public/flash-image/Untitled_Artwork%2067.jpg"
+    },
+    {
+      "source": "/flash/double-heart-flash-tattoo.jpg",
+      "destination": "https://jpjhxyvlxytpepddjmoi.supabase.co/storage/v1/object/public/flash-image/Untitled_Artwork%2082.jpg"
+    }
   ]
 }
