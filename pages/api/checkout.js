@@ -97,8 +97,8 @@ export default async function handler(req, res) {
             name: itemName,
             description: product.category === 'voucher'
               ? (cartItem.delivery === 'email'
-                  ? 'Emailed over as a printable voucher. Valid 12 months, redeemable against any tattoo by Whambam Tattoo.'
-                  : 'Voucher card posted out. Valid 12 months, redeemable against any tattoo by Whambam Tattoo.')
+                  ? 'Emailed over as a printable voucher. Valid 12 months (24 months at my guest spots outside London), redeemable against any tattoo by Whambam Tattoo.'
+                  : 'Voucher card posted out. Valid 12 months (24 months at my guest spots outside London), redeemable against any tattoo by Whambam Tattoo.')
               : product.description,
             images: product.image ? [product.image] : [],
           },
