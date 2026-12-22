@@ -190,7 +190,7 @@ function thankYouHtml({ name, emailedLine, posted, teeLines, voucherLines }) {
         <p style="${p}">Cheers for your order, really appreciate it!!</p>
         ${voucherLines ? `<p style="${p}">${voucherLines}</p>` : ''}
         ${next.map((t) => `<p style="${p}">${t}</p>`).join('')}
-        ${voucherLines ? `<p style="${p}">Vouchers are good for 12 months and can go towards any tattoo with me, flash or custom. If it's for someone outside London, they can use it at one of my guest spots (like Norwich or Bilbao) and it's good for 24 months. When whoever's got it is ready, they can book a flash design or send me an enquiry on the website.</p>
+        ${voucherLines ? `<p style="${p}">Vouchers are good for 12 months and can go towards any tattoo with me, flash or custom. If it's used at one of my guest spots outside London, it's good for 24 months. When whoever's got it is ready, they can book a flash design or send me an enquiry on the website.</p>
         <p style="margin:0 0 32px;"><a href="https://www.whambamtattoo.com/flash-tattoos-london" style="${btn} margin:0 8px 10px 0;">SEE THE FLASH</a><a href="https://www.whambamtattoo.com/#inquiries" style="${btn.replace('background:#000000', 'background:#990000')} margin:0 0 10px 0;">SEND AN ENQUIRY</a></p>` : ''}
         <p style="${p}">Any questions, just reply to this email.</p>
         <p style="${p} margin-bottom:0;">Cheers,<br>Andy</p>
