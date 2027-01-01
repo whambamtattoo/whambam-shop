@@ -11,7 +11,7 @@ import { graphGet, loadConnection } from "../../lib/instagram";
 // To change them: swap the codes from each post's link (instagram.com/p/CODE/).
 const PINNED = ["ClKLQFeDGyB", "CkxpmKYj9MB", "DgNkMeHDvoU"];
 
-const FIELDS = "id,caption,media_type,media_url,thumbnail_url,permalink,timestamp";
+const FIELDS = "id,caption,media_type,media_url,thumbnail_url,permalink,timestamp,children{media_type,media_url,thumbnail_url}";
 const shortcode = (link) => (link || "").match(/\/(?:p|reel|tv)\/([^/?#]+)/)?.[1];
 
 function shape(m, pinned = false) {
@@ -21,9 +21,14 @@ function shape(m, pinned = false) {
     image: m.media_type === "VIDEO" ? m.thumbnail_url : m.media_url,
     video: m.media_type === "VIDEO" ? m.media_url : null,
     link: m.permalink,
-    caption: (m.caption || "").slice(0, 300),
+    caption: (m.caption || "").slice(0, 1000),
     date: m.timestamp,
     pinned,
+    items: (m.children?.data || []).map((c) => ({
+      type: c.media_type,
+      image: c.media_type === "VIDEO" ? c.thumbnail_url : c.media_url,
+      video: c.media_type === "VIDEO" ? c.media_url : null,
+    })),
   };
 }
 
@@ -70,7 +75,7 @@ export default async function handler(req, res) {
     const pinned = PINNED.filter((c) => pinnedFound[c]).map((c) => shape(pinnedFound[c], true));
     const posts = [...pinned, ...latest.map((m) => shape(m))].filter((p) => p.image);
 
-    res.setHeader("Cache-Control", "public, s-maxage=900, stale-while-revalidate=86400");
+    res.setHeader("Cache-Control", "public, s-maxage=900, stale-while-revalidate=3600");
     return res.status(200).json({ username: conn.username, posts });
   } catch (e) {
     console.error("instagram-feed:", e.message);
