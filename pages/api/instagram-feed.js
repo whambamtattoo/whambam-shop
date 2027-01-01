@@ -6,6 +6,27 @@
 
 import { graphGet, loadConnection } from "../../lib/instagram";
 
+// Posts pinned at the top of Andy's Instagram grid, in grid order.
+// Instagram's API doesn't say which posts are pinned, so they're listed here.
+// To change them: swap the codes from each post's link (instagram.com/p/CODE/).
+const PINNED = ["ClKLQFeDGyB", "CkxpmKYj9MB", "Ckf5TQFDCKA"];
+
+const FIELDS = "id,caption,media_type,media_url,thumbnail_url,permalink,timestamp";
+const shortcode = (link) => (link || "").match(/\/(?:p|reel|tv)\/([^/?#]+)/)?.[1];
+
+function shape(m, pinned = false) {
+  return {
+    id: m.id,
+    type: m.media_type, // IMAGE, VIDEO or CAROUSEL_ALBUM
+    image: m.media_type === "VIDEO" ? m.thumbnail_url : m.media_url,
+    video: m.media_type === "VIDEO" ? m.media_url : null,
+    link: m.permalink,
+    caption: (m.caption || "").slice(0, 300),
+    date: m.timestamp,
+    pinned,
+  };
+}
+
 const ALLOWED_ORIGINS = ["https://www.whambamtattoo.com", "https://whambamtattoo.com"];
 const ALLOWED_ORIGIN_PATTERN = /^https:\/\/[a-z0-9-]+\.framer\.(app|website)$/;
 
@@ -26,22 +47,28 @@ export default async function handler(req, res) {
     if (!conn) return res.status(503).json({ error: "not_connected", posts: [] });
 
     const limit = Math.min(parseInt(req.query.limit, 10) || 24, 50);
-    const j = await graphGet(`${conn.igUserId}/media`, {
-      fields: "id,caption,media_type,media_url,thumbnail_url,permalink,timestamp",
-      limit: String(limit),
-    }, conn.token);
 
-    const posts = (j.data || [])
-      .map((m) => ({
-        id: m.id,
-        type: m.media_type, // IMAGE, VIDEO or CAROUSEL_ALBUM
-        image: m.media_type === "VIDEO" ? m.thumbnail_url : m.media_url,
-        video: m.media_type === "VIDEO" ? m.media_url : null,
-        link: m.permalink,
-        caption: (m.caption || "").slice(0, 300),
-        date: m.timestamp,
-      }))
-      .filter((p) => p.image);
+    // Page back through the account until the latest posts and all pinned ones are found.
+    const wanted = new Set(PINNED);
+    const pinnedFound = {};
+    const latest = [];
+    let after = null;
+    for (let page = 0; page < 15; page++) {
+      const params = { fields: FIELDS, limit: "100" };
+      if (after) params.after = after;
+      const j = await graphGet(`${conn.igUserId}/media`, params, conn.token);
+      for (const m of j.data || []) {
+        const code = shortcode(m.permalink);
+        if (wanted.has(code)) pinnedFound[code] = m;
+        else if (latest.length < limit) latest.push(m);
+      }
+      after = j.paging?.cursors?.after;
+      const done = latest.length >= limit && Object.keys(pinnedFound).length === wanted.size;
+      if (done || !j.paging?.next || !after) break;
+    }
+
+    const pinned = PINNED.filter((c) => pinnedFound[c]).map((c) => shape(pinnedFound[c], true));
+    const posts = [...pinned, ...latest.map((m) => shape(m))].filter((p) => p.image);
 
     res.setHeader("Cache-Control", "public, s-maxage=900, stale-while-revalidate=86400");
     return res.status(200).json({ username: conn.username, posts });
