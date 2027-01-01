@@ -9,7 +9,7 @@ import { graphGet, loadConnection } from "../../lib/instagram";
 // Posts pinned at the top of Andy's Instagram grid, in grid order.
 // Instagram's API doesn't say which posts are pinned, so they're listed here.
 // To change them: swap the codes from each post's link (instagram.com/p/CODE/).
-const PINNED = ["ClKLQFeDGyB", "CkxpmKYj9MB", "Ckf5TQFDCKA"];
+const PINNED = ["ClKLQFeDGyB", "CkxpmKYj9MB", "DgNkMeHDvoU"];
 
 const FIELDS = "id,caption,media_type,media_url,thumbnail_url,permalink,timestamp";
 const shortcode = (link) => (link || "").match(/\/(?:p|reel|tv)\/([^/?#]+)/)?.[1];
