@@ -56,7 +56,7 @@ function cleanComment(text) {
   return text.split("(Translated by Google)")[0].trim();
 }
 
-async function getAccessToken() {
+export async function getAccessToken() {
   const { GBP_CLIENT_ID, GBP_CLIENT_SECRET, GBP_REFRESH_TOKEN } = process.env;
   if (!GBP_CLIENT_ID || !GBP_CLIENT_SECRET || !GBP_REFRESH_TOKEN) {
     throw new Error("Business Profile env vars not set");
@@ -84,7 +84,7 @@ async function gget(url, token) {
 }
 
 // Returns { accountId, locationId } — from env if set, otherwise looked up.
-async function findLocation(token) {
+export async function findLocation(token) {
   const envAcc = process.env.GBP_ACCOUNT_ID?.trim();
   const envLoc = process.env.GBP_LOCATION_ID?.trim();
   if (envAcc && envLoc) return { accountId: envAcc, locationId: envLoc };
